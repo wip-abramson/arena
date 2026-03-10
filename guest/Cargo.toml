@@ -8,8 +8,10 @@ license.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+omnia-wasi-crypto = { path = "../crypto" }
 axum = { version = "0.8", default-features = false, features = ["macros", "json"] }
 bytes = "1.11"
+hex = "0.4"
 http = "1.4"
 http-body-util = "0.1"
 http-body = "1.0"

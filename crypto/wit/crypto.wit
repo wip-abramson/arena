@@ -1,0 +1,38 @@
+package arena:crypto@0.1.0;
+
+interface crypto {
+  /// Errors that can occur during cryptographic operations.
+  variant error {
+    /// The requested key ID does not exist.
+    key-not-found,
+    /// The provided signature bytes are malformed.
+    invalid-signature,
+    /// The provided public key bytes are malformed.
+    invalid-key,
+    /// Some other error occurred.
+    other(string),
+  }
+
+  /// Generate a new secp256k1 keypair.
+  /// Returns an opaque key identifier.
+  generate-keypair: async func() -> result<string, error>;
+
+  /// Return the compressed public key (33 bytes) for the given key.
+  public-key: async func(key-id: string) -> result<list<u8>, error>;
+
+  /// Sign an arbitrary message. The host SHA-256 hashes the message
+  /// before signing. Returns a 64-byte compact ECDSA signature.
+  sign: async func(key-id: string, message: string) -> result<list<u8>, error>;
+
+  /// Verify a compact ECDSA signature against a compressed public key.
+  /// The host SHA-256 hashes the message before verification.
+  verify: async func(
+    pubkey: list<u8>,
+    message: string,
+    signature: list<u8>,
+  ) -> result<bool, error>;
+}
+
+world imports {
+  import crypto;
+}

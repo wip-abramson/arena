@@ -1,0 +1,27 @@
+[package]
+name = "omnia-wasi-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+
+# Host dependencies (native only)
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+anyhow = "1.0"
+futures = "0.3"
+omnia = "0.28"
+parking_lot = "0.12"
+rand = "0.8"
+secp256k1 = { version = "0.30", features = ["rand"] }
+sha2 = "0.10"
+tracing = "0.1"
+wasmtime = "42.0"
+wasmtime-wasi = "42.0"
+
+# Guest dependencies (WASM only)
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.51"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

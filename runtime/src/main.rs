@@ -4,6 +4,7 @@
 
 cfg_if::cfg_if! {
     if #[cfg(not(target_arch = "wasm32"))] {
+        use omnia_wasi_crypto::{CryptoDefault, WasiCrypto};
         use omnia_wasi_http::{HttpDefault, WasiHttp};
         use omnia_wasi_otel::{OtelDefault, WasiOtel};
 
@@ -12,6 +13,7 @@ cfg_if::cfg_if! {
             hosts: {
                 WasiHttp: HttpDefault,
                 WasiOtel: OtelDefault,
+                WasiCrypto: CryptoDefault,
             }
         });
     } else {

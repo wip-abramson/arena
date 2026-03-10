@@ -1,36 +1,106 @@
-//! # Arena Echo Guest
+//! # Arena Guest
 //!
-//! WASI HTTP guest that echoes back whatever request it receives:
-//! method, path, headers, and body.
+//! WASI HTTP guest that provides:
+//! - Echo endpoint (GET/POST any path)
+//! - Crypto skill endpoints (key generation, signing, verification)
 
 #![cfg(target_arch = "wasm32")]
 
-use axum::extract::Request;
-use axum::routing::any;
+use axum::extract::Path;
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
-use http_body_util::BodyExt;
 use omnia_sdk::HttpResult;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use tracing::Level;
 use wasip3::exports::http::handler::Guest;
 use wasip3::http::types::{ErrorCode, Request as WasiRequest, Response};
 
-struct EchoGuest;
-wasip3::http::service::export!(EchoGuest);
+use omnia_wasi_crypto::crypto;
 
-impl Guest for EchoGuest {
-    /// Routes incoming HTTP requests to the echo handler.
-    #[omnia_wasi_otel::instrument(name = "echo_guest_handle", level = Level::DEBUG)]
+struct ArenaGuest;
+wasip3::http::service::export!(ArenaGuest);
+
+impl Guest for ArenaGuest {
+    #[omnia_wasi_otel::instrument(name = "arena_guest_handle", level = Level::DEBUG)]
     async fn handle(request: WasiRequest) -> Result<Response, ErrorCode> {
-        let router = Router::new().route("/{*path}", any(echo));
+        let router = Router::new()
+            .route("/keys", post(generate_keypair))
+            .route("/keys/{key_id}", get(get_public_key))
+            .route("/sign", post(sign_message))
+            .route("/verify", post(verify_signature))
+            .route("/{*path}", any(echo));
         omnia_wasi_http::serve(router, request).await
     }
 }
 
-/// Echo handler: returns method, path, headers, and body as JSON.
+// ---------------------------------------------------------------------------
+// Crypto skill endpoints
+// ---------------------------------------------------------------------------
+
 #[omnia_wasi_otel::instrument]
-async fn echo(request: Request) -> HttpResult<Json<Value>> {
+async fn generate_keypair() -> HttpResult<Json<Value>> {
+    let key_id = crypto::generate_keypair()
+        .await
+        .map_err(|e| omnia_sdk::server_error!("keygen failed: {e}"))?;
+
+    Ok(Json(json!({ "key_id": key_id })))
+}
+
+#[omnia_wasi_otel::instrument]
+async fn get_public_key(Path(key_id): Path<String>) -> HttpResult<Json<Value>> {
+    let pubkey = crypto::public_key(key_id)
+        .await
+        .map_err(|e| omnia_sdk::server_error!("pubkey failed: {e}"))?;
+
+    Ok(Json(json!({ "public_key": hex::encode(pubkey) })))
+}
+
+#[derive(Deserialize)]
+struct SignRequest {
+    key_id: String,
+    message: String,
+}
+
+#[omnia_wasi_otel::instrument]
+async fn sign_message(Json(req): Json<SignRequest>) -> HttpResult<Json<Value>> {
+    let signature = crypto::sign(req.key_id, req.message)
+        .await
+        .map_err(|e| omnia_sdk::server_error!("sign failed: {e}"))?;
+
+    Ok(Json(json!({ "signature": hex::encode(signature) })))
+}
+
+#[derive(Deserialize)]
+struct VerifyRequest {
+    public_key: String,
+    message: String,
+    signature: String,
+}
+
+#[omnia_wasi_otel::instrument]
+async fn verify_signature(Json(req): Json<VerifyRequest>) -> HttpResult<Json<Value>> {
+    let pubkey_bytes = hex::decode(&req.public_key)
+        .map_err(|e| omnia_sdk::bad_request!("bad public_key hex: {e}"))?;
+    let sig_bytes = hex::decode(&req.signature)
+        .map_err(|e| omnia_sdk::bad_request!("bad signature hex: {e}"))?;
+
+    let valid = crypto::verify(pubkey_bytes, req.message, sig_bytes)
+        .await
+        .map_err(|e| omnia_sdk::server_error!("verify failed: {e}"))?;
+
+    Ok(Json(json!({ "valid": valid })))
+}
+
+// ---------------------------------------------------------------------------
+// Echo (preserved from original)
+// ---------------------------------------------------------------------------
+
+#[omnia_wasi_otel::instrument]
+async fn echo(request: axum::extract::Request) -> HttpResult<Json<Value>> {
+    use http_body_util::BodyExt;
+
     let (parts, body) = request.into_parts();
 
     let method = parts.method.to_string();
